@@ -1,0 +1,11 @@
+.git
+.github
+.venv
+.vscode
+.ruff_cache
+.pytest_cache
+__pycache__
+dist
+tests
+home-assistant
+*.md
