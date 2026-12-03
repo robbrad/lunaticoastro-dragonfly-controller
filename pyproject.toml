@@ -46,5 +46,4 @@ version_scheme = "semver"
 version_files = [
     "home-assistant/custom_components/lunaticoastro-dragonfly-controller/manifest.json:version",
     "home-assistant/custom_components/lunaticoastro-dragonfly-controller/manifest.json:requirements",
-    "swagger.yaml:version"
 ]

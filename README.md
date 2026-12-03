@@ -1,84 +1,97 @@
 # Lunaticoastro Dragonfly Controller
-Python code serves as a client that controls and queries a dome (DragonFly Dome) controller over a network, allowing it to send commands, and fetch relay and sensor data remotely.
 
-Once the container is running you can open the API at http://<container_ip>:8080/docs/
+A small HTTP bridge, plus the Python client library behind it, for a [Lunatico](https://www.lunaticoastro.com) **Dragonfly** dome/relay controller. The Dragonfly speaks a UDP text protocol; the bridge turns that into a REST API (read sensors and relays, set relays) that Home Assistant or anything else can call.
 
-# DragonFly Dome Controller  
-This Docker container provides an isolated environment for running a server that interfaces with the DragonFly Dome controller, allowing remote command sending and data retrieval.  
+Once the container is running, the interactive API docs are at `http://<host>:8080/docs`.
 
-## Getting Started  
-
-These instructions will cover usage information and for the docker container.  
-
-## DockerHub
-The image is available on the Docker Hub at [robbrad182/dragonfly-dome-controller:latest](https://hub.docker.com/r/robbrad182/dragonfly-dome-controller)
-
-### Prerequisites  
-
-You need Docker installed on your system. You can download it from [Docker's website](https://www.docker.com/products/docker-desktop).  
-
-### Installing  
-Clone the repository to get the required files:  
-
-```bash 
-git clone https://github.com/robbrad/lunaticoastro-dragonfly-controller.git 
-cd lunaticoastro-dragonfly-controller
+```text
+Home Assistant / scripts ──HTTP──▶ bridge (this repo, port 8080) ──UDP :10000──▶ Dragonfly ──▶ relays (roof motor buttons, lights) and sensors
 ```
 
-### Building the Docker Image
+## Safety features
 
-Build the Docker image using the following command:
+The Dragonfly can drive a roll-off roof, so the bridge errs on the side of refusing:
 
-```bash 
-docker build -t dragonfly-dome-controller .
+- **Relay interlock.** `RELAY_INTERLOCK` lists relay pairs that must never be energised together, such as a roof's open and close buttons. Energising one while its partner is energised returns **409**. If the partner's state can't be read, the request is refused (504/502) rather than assumed safe. Releasing a relay is always allowed. Relay changes are handled one at a time.
+- **Confirmed changes.** After setting a relay, the bridge reads it back and returns **502** if it didn't change.
+- **Strict replies.** The Dragonfly echoes each command in its reply. The client discards replies to other commands (such as a late reply to an earlier one) and raises an error for anything unexpected, instead of guessing a relay is released.
+- **No retried toggles.** Commands that set a state are retried on silence; a toggle is sent once, because repeating it would toggle it back.
+
+The API has **no authentication**. Run it on a network only trusted devices can reach, or firewall the port.
+
+## Running it
+
+The image is on Docker Hub as [robbrad182/dragonfly-dome-controller](https://hub.docker.com/r/robbrad182/dragonfly-dome-controller). Each release is tagged with its version (e.g. `0.15.0`) as well as `latest`. Pin a version in production so you can roll back.
+
+```bash
+docker run -d --name dragonfly-bridge --restart always -p 8080:8080 \
+  -e DRAGONFLY_IP=192.168.x.x -e DRAGONFLY_PORT=10000 -e RELAY_INTERLOCK=0:1 \
+  robbrad182/dragonfly-dome-controller:latest
 ```
 
-This command builds the Docker image with the tag `dragonfly-dome-controller`, using the Dockerfile from the current directory.
+Or use [docker-compose.yml](docker-compose.yml). To build the image yourself: `docker build -t dragonfly-bridge .`
 
-### Environment Variables
+### Configuration
 
-You need to set the following environment variables:
+| Variable | Default | Meaning |
+|---|---|---|
+| `DRAGONFLY_IP` | `127.0.0.1` | Dragonfly's IP address |
+| `DRAGONFLY_PORT` | `10000` | Dragonfly's UDP port |
+| `RELAY_INTERLOCK` | *(none)* | Relay pairs never energised together, `a:b`, comma-separated, e.g. `0:1` |
+| `DRAGONFLY_TIMEOUT_SECONDS` | `2.0` | How long to wait for each reply (3 attempts for reads and sets) |
 
-*   `DRAGONFLY_IP`: IP address of the DragonFly Dome controller.
-*   `DRAGONFLY_PORT`: Port on which the DragonFly Dome controller is listening.
+Invalid settings stop the container at startup.
 
-These can be set directly in the docker run command or through a `.env` file.
+## API
 
-### Running the Container
+| Method and path | Returns |
+|---|---|
+| `GET /all` | `{"sensors": [{"name", "value"} ×8], "relays": [{"name", "is_active", "state"} ×8]}` |
+| `GET /sensors`, `GET /sensor/{0-7}` | Sensor names and raw readings |
+| `GET /relays`, `GET /relay/{0-7}` | Relay names and states |
+| `PUT /relay/{0-7}?state=closed\|open` | Sets a relay. `closed` energises it (presses the button), `open` releases it. Returns `{"status", "relay_id", "state"}`, where `state` is read back from the Dragonfly |
+| `GET /health` | `{"bridge": "ok", "dragonfly": "Dragonfly fwv 6.27"}`, or **503** if the Dragonfly isn't answering. Also used by the Docker healthcheck |
 
-To run the container with the environment variables set, use the following command:
+Relay `state` is the relay's contact state, not the roof's: `closed` means energised.
 
-bashCopy code
+| Status | Meaning |
+|---|---|
+| 409 | Interlock: the partner relay is energised |
+| 422 | Relay or sensor id outside 0-7, or a state other than `open`/`closed` |
+| 502 | The Dragonfly returned an error or an unexpected reply, or a relay didn't change |
+| 504 | The Dragonfly didn't answer |
 
-`docker run -d -p 8080:8080 --env DRAGONFLY_IP=192.168.x.x --env DRAGONFLY_PORT=10000 dragonfly-dome-controller`
+## Python library
 
-Replace `192.168.x.x` with the actual IP address of your DragonFly Dome controller.
+```python
+from dragonfly_dome.controller import DragonFlyDomeController, DragonflyError
 
-### Additional Commands
+with DragonFlyDomeController("192.168.x.x", 10000) as dragonfly:
+    print(dragonfly.echo())               # "Dragonfly fwv 6.27"
+    print(dragonfly.get_relay_status(0))  # "open" or "closed"
+```
 
-*   To stop the container, find the container ID with `docker ps` and then stop it with `docker stop <container-id>`.
-*   To remove the container once stopped, use `docker rm <container-id>`.
-*   To view logs from the running container, use `docker logs <container-id>`.
+Failures raise subclasses of `DragonflyError`: `DragonflyTimeoutError` (also a `TimeoutError`), `DragonflyConnectionError` (also a `ConnectionError`), `DragonflyCommandError` and `DragonflyProtocolError`.
 
-Built With
-----------
+## Development
 
-*   [Python](https://www.python.org/) - The programming language used.
-*   [Docker](https://www.docker.com/) - Containerization platform.
+```bash
+pip install -r requirements.txt pytest httpx
+python -m pytest -q
+```
 
-Authors
--------
+The tests run against a fake Dragonfly over real UDP ([tests/fake_dragonfly.py](tests/fake_dragonfly.py)), with reply formats captured from real hardware, and can inject silence, stale replies and garbage. CI runs them on every pull request. Merging to `master` bumps the version with commitizen (from the Conventional Commit messages), and the tag push publishes to PyPI and Docker Hub.
 
-*   **Robert Bradley** - _Initial work_ - [robbrad](https://github.com/robbrad)
+## Authors
 
-License
--------
+* **Robert Bradley** - _Initial work_ - [robbrad](https://github.com/robbrad)
 
-This project is licensed under the MIT License - see the [LICENSE.md](LICENSE.md) file for details.
+## License
 
-Acknowledgments
----------------
+This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
 
-*   Miguel Angel García Grande
-*   Jaime Alemany
-*   [lunaticoastro.com](lunaticoastro.com)
+## Acknowledgments
+
+* Miguel Angel García Grande
+* Jaime Alemany
+* [lunaticoastro.com](https://www.lunaticoastro.com)

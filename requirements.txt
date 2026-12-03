@@ -1,2 +1,4 @@
-uvicorn
-fastapi
+# Runtime dependencies for the Docker image, pinned to the versions that ran in
+# production (image built 2024-08-10). Bump deliberately and re-run the tests.
+fastapi==0.112.0
+uvicorn==0.30.5

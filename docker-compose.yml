@@ -1,10 +1,13 @@
-version: '3'
-
+# Example deployment. RELAY_INTERLOCK stops two relays being energised together;
+# set it to your roof's open/close button relays (here relays 0 and 1).
 services:
-  dragonfly_dome_control:
-    image: robbrad182/dragonfly-dome-controller:latest
+  dragonfly-bridge:
+    image: robbrad182/dragonfly-dome-controller:latest  # pin a version tag in production
+    container_name: dragonfly-bridge
+    restart: always
     ports:
-      - "8080:8080"  # Adjust the ports as needed
+      - "8080:8080"
     environment:
       - DRAGONFLY_IP=192.168.10.11
       - DRAGONFLY_PORT=10000
+      - RELAY_INTERLOCK=0:1

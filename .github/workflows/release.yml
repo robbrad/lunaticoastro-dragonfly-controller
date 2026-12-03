@@ -58,4 +58,7 @@ jobs:
           username: ${{ secrets.DOCKER_USERNAME }}
           password: ${{ secrets.DOCKER_API_KEY }}
           registry: docker.io
+          # Push the version tag as well as latest, so a deployment can pin a
+          # version and roll back to the previous one.
+          tags: "latest,${{ env.RELEASE_VERSION }}"
           snapshot: true
