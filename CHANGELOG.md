@@ -1,3 +1,13 @@
+## 0.15.0 (2026-12-03)
+
+### Feat
+
+- **api**: interlock roof relays, confirm relay changes, add /health
+
+### Fix
+
+- **controller**: match each reply to its command and fail loudly
+
 ## 0.14.0 (2024-08-10)
 
 ### Feat
