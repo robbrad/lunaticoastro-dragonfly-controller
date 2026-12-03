@@ -49,7 +49,7 @@ class FakeDragonfly:
         while self._running:
             try:
                 data, addr = self._sock.recvfrom(1024)
-            except socket.timeout:
+            except TimeoutError:
                 continue
             command = data.decode().strip()
             self.received.append(command)
