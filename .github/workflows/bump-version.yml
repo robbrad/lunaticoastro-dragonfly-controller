@@ -11,13 +11,14 @@ jobs:
     runs-on: ubuntu-latest
     environment: bump
     concurrency: bump
+    # Uses the built-in GITHUB_TOKEN, so there's no personal access token to expire.
+    # contents: write pushes the bump commit and tag; actions: write starts the release.
     permissions:
-      id-token: write
       contents: write
+      actions: write
     steps:
       - uses: actions/checkout@v4
         with:
-          token: "${{ secrets.PERSONAL_ACCESS_TOKEN }}"
           fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
@@ -30,4 +31,13 @@ jobs:
         id: cz
         uses: commitizen-tools/commitizen-action@master
         with:
-          github_token: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+
+      # A tag pushed with GITHUB_TOKEN doesn't trigger other workflows (GitHub's
+      # loop guard), so release.yml's `on: push: tags` won't fire. Manual dispatch
+      # is the documented exception, so start the release for the new tag directly.
+      - name: Start release
+        if: steps.cz.outputs.version != steps.cz.outputs.previous_version
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref "${{ steps.cz.outputs.version }}"
