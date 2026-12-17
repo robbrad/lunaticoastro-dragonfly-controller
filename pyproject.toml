@@ -18,6 +18,9 @@ python = ">=3.10,<4.0"
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
+# The Home Assistant integration's tests are in tests_ha/, which has its own
+# pytest.ini and needs its own environment. See README, Development.
+testpaths = ["tests"]
 
 [tool.poetry.urls]
 issues = "https://github.com/robbrad/lunaticoastro-dragonfly-controller/issues"
@@ -31,6 +34,17 @@ major_version_zero = true
 version_provider = "poetry"
 version_scheme = "semver"
 version_files = [
-    "home-assistant/custom_components/lunaticoastro-dragonfly-controller/manifest.json:version",
-    "home-assistant/custom_components/lunaticoastro-dragonfly-controller/manifest.json:requirements",
+    "custom_components/lunatico_dragonfly/manifest.json:version",
 ]
+
+[tool.ruff]
+line-length = 120
+target-version = "py313"
+# Lint the Home Assistant integration and its tests; the bridge predates this config.
+include = ["custom_components/**/*.py", "tests_ha/**/*.py"]
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "B", "UP", "SIM", "C4", "PTH", "DTZ", "S", "T20", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests_ha/**" = ["S101"]
