@@ -36,6 +36,12 @@ class FakeDragonfly:
     faults: list[str] = field(default_factory=list)
     received: list[str] = field(default_factory=list)
     firmware_code: int = FIRMWARE_CODE
+    # While True, nothing is answered, as if the Dragonfly were switched off.
+    offline: bool = False
+    # While True, relay changes are acknowledged but not made.
+    ignores_relay_changes: bool = False
+    # Replaces the reply to every command, to stand in for some other device.
+    canned_reply: str | None = None
 
     def __post_init__(self) -> None:
         self._sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -60,7 +66,7 @@ class FakeDragonfly:
             command = data.decode().strip()
             self.received.append(command)
             fault = self.faults.pop(0) if self.faults else None
-            if fault == "silent":
+            if fault == "silent" or self.offline:
                 continue
             if fault == "stale":
                 # A late reply to an earlier, different command arrives first.
@@ -73,6 +79,9 @@ class FakeDragonfly:
 
     def reply(self, command: str, ignore_set: bool = False) -> str:
         """The reply a real Dragonfly gives to command, over UDP or its HTTP API alike."""
+        if self.canned_reply is not None:
+            return self.canned_reply
+        ignore_set = ignore_set or self.ignores_relay_changes
         echo = command[:-1]  # without the closing '#'
         if command == "!seletek version#":
             return f"{echo}:{self.firmware_code}#"
