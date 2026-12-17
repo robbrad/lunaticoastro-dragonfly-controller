@@ -1,6 +1,6 @@
 [tool.poetry]
 name = "lunaticoastro-dragonfly-controller"
-version = "0.15.0"
+version = "0.16.0"
 description = "Python client, REST bridge and Home Assistant integration for the Lunatico Dragonfly relay controller"
 license = "Apache-2.0"
 readme = "README.md"

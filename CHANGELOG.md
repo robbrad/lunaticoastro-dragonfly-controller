@@ -1,3 +1,12 @@
+## 0.16.0 (2026-12-17)
+
+### Feat
+
+- **home-assistant**: add a dashboard card
+- **home-assistant**: reach the Dragonfly through the bridge as well
+- **bridge**: report each sensor's on/off state as the Dragonfly reads it
+- **home-assistant**: add a Home Assistant integration
+
 ## 0.15.0 (2026-12-03)
 
 ### Feat
