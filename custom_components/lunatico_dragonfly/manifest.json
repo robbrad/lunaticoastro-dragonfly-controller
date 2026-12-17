@@ -1,8 +1,16 @@
 {
   "domain": "lunatico_dragonfly",
   "name": "Lunatico Dragonfly",
-  "codeowners": ["@robbrad"],
+  "after_dependencies": [
+    "frontend"
+  ],
+  "codeowners": [
+    "@robbrad"
+  ],
   "config_flow": true,
+  "dependencies": [
+    "http"
+  ],
   "documentation": "https://github.com/robbrad/lunaticoastro-dragonfly-controller#home-assistant",
   "integration_type": "device",
   "iot_class": "local_polling",
