@@ -16,5 +16,5 @@
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/robbrad/lunaticoastro-dragonfly-controller/issues",
   "requirements": [],
-  "version": "0.16.0"
+  "version": "0.16.1"
 }

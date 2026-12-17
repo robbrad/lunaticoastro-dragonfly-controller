@@ -1,3 +1,9 @@
+## 0.16.1 (2026-12-17)
+
+### Fix
+
+- **home-assistant**: add the brand icon HACS requires
+
 ## 0.16.0 (2026-12-17)
 
 ### Feat
