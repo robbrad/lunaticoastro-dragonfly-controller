@@ -50,5 +50,3 @@ jobs:
         uses: hacs/action@main
         with:
           category: integration
-          # No entry in the home-assistant/brands repository yet, so no icon is checked.
-          ignore: brands
