@@ -3,7 +3,22 @@
     "step": {
       "user": {
         "title": "Connect to a Dragonfly",
-        "description": "Enter the Dragonfly's network address. Home Assistant talks to the web interface built into the Dragonfly, so nothing else needs to be running.",
+        "description": "Home Assistant can talk to the Dragonfly directly, which needs nothing else to be running, or through this project's REST bridge. If you are not already running the bridge, choose direct.",
+        "menu_options": {
+          "direct": "Directly to the Dragonfly",
+          "bridge": "Through the REST bridge"
+        }
+      },
+      "reconfigure": {
+        "title": "Change how the Dragonfly is reached",
+        "menu_options": {
+          "direct": "Directly to the Dragonfly",
+          "bridge": "Through the REST bridge"
+        }
+      },
+      "direct": {
+        "title": "Dragonfly address",
+        "description": "Home Assistant talks to the web interface built into the Dragonfly.",
         "data": {
           "host": "Host",
           "port": "Port"
@@ -13,21 +28,29 @@
           "port": "Leave at 80 unless you have changed it."
         }
       },
-      "reconfigure": {
-        "title": "Change the Dragonfly's address",
+      "bridge": {
+        "title": "Bridge address",
+        "description": "Enter the address of the REST bridge (the Docker container from this project), not of the Dragonfly. The bridge must be version 0.16 or newer.",
         "data": {
           "host": "Host",
           "port": "Port"
+        },
+        "data_description": {
+          "host": "Hostname or IP address of the machine running the bridge.",
+          "port": "The port the bridge is published on."
         }
       }
     },
     "error": {
       "cannot_connect": "Nothing answered at that address.",
-      "not_a_dragonfly": "Something answered at that address, but not as a Dragonfly does. Check the address, and that the Dragonfly's firmware is up to date."
+      "not_a_dragonfly": "Something answered at that address, but not as a Dragonfly does. Check the address, and that the Dragonfly's firmware is up to date.",
+      "not_a_bridge": "Something answered at that address, but it does not look like the REST bridge.",
+      "dragonfly_unreachable": "The bridge is running, but the Dragonfly is not answering it. Check the bridge's DRAGONFLY_IP setting and that the Dragonfly is powered.",
+      "bridge_too_old": "That bridge is older than version 0.16. Update its Docker image and try again."
     },
     "abort": {
       "already_configured": "This Dragonfly is already set up.",
-      "reconfigure_successful": "The address was updated."
+      "reconfigure_successful": "The connection was updated."
     }
   },
   "options": {

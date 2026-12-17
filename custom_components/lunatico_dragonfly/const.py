@@ -4,7 +4,9 @@ DOMAIN = "lunatico_dragonfly"
 MANUFACTURER = "Lunatico Astronomia"
 MODEL = "Dragonfly"
 
-DEFAULT_PORT = 80
+CONF_CONNECTION = "connection"
+DEFAULT_DIRECT_PORT = 80
+DEFAULT_BRIDGE_PORT = 8080
 
 CONF_SCAN_INTERVAL = "scan_interval"
 CONF_ROOF = "roof"

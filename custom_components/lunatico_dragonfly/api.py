@@ -1,6 +1,9 @@
-"""Client for the HTTP API built into the Lunatico Dragonfly.
+"""Clients for a Lunatico Dragonfly: one talks to it directly, one through the REST bridge.
 
-The Dragonfly serves its command protocol over HTTP: GET /slp/relio/rldgrd/0/3
+Both offer the same three operations (DragonflyClient), so nothing else in the
+integration knows which is in use.
+
+Directly, the Dragonfly serves its command protocol over HTTP: GET /slp/relio/rldgrd/0/3
 runs the command ``!relio rldgrd 0 3#`` and returns the same text reply as the
 UDP protocol, ``!relio rldgrd 0 3:0#``: the command echoed, then ':' and a
 payload. A negative payload is an error code, and an unknown command gets
@@ -12,12 +15,26 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
+from enum import StrEnum
+from http import HTTPStatus
+from typing import Protocol
 
 import aiohttp
 
 CHANNEL_COUNT = 8  # a Dragonfly has 8 relays and 8 inputs
-REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=5)
+DIRECT_REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=5)
+# The bridge makes dozens of UDP exchanges per request, each with its own retries.
+BRIDGE_REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=20)
 DRAGONFLY_MODEL_CODE = 4
+BRIDGE_ENERGISED = "closed"  # the bridge reports relay contacts: "closed" means energised
+BRIDGE_RELEASED = "open"
+
+
+class Connection(StrEnum):
+    """How the integration reaches the Dragonfly."""
+
+    DIRECT = "direct"
+    BRIDGE = "bridge"
 
 
 class DragonflyError(Exception):
@@ -30,6 +47,14 @@ class DragonflyConnectionError(DragonflyError):
 
 class DragonflyReplyError(DragonflyError):
     """The Dragonfly answered with an error, or with something that is not a reply to the command."""
+
+
+class DragonflyUnreachableError(DragonflyError):
+    """The bridge answered, but the Dragonfly behind it did not."""
+
+
+class BridgeTooOldError(DragonflyError):
+    """The bridge predates version 0.16, which added each sensor's on/off state."""
 
 
 class RelayNotChangedError(DragonflyError):
@@ -53,14 +78,38 @@ class DragonflyInfo:
     sensor_names: tuple[str, ...]
 
 
-class DragonflyClient:
-    """Talks to one Dragonfly. Requests are sent one at a time; it is a small embedded device."""
+class DragonflyClient(Protocol):
+    """What the integration needs from a Dragonfly, however it is reached."""
+
+    # Where a person can open the device (or the bridge) in a browser.
+    configuration_url: str
+
+    async def get_info(self) -> DragonflyInfo:
+        """Read the firmware version and the label of every relay and input."""
+
+    async def get_state(self) -> DragonflyState:
+        """Read every relay and every input."""
+
+    async def set_relay(self, index: int, *, energised: bool) -> None:
+        """Energise or release a relay, raising unless it is confirmed to have changed."""
+
+
+def create_client(session: aiohttp.ClientSession, connection: Connection, host: str, port: int) -> DragonflyClient:
+    """Return the client for the chosen kind of connection."""
+    if connection is Connection.BRIDGE:
+        return BridgeClient(session, host, port)
+    return DirectClient(session, host, port)
+
+
+class DirectClient:
+    """Talks to the Dragonfly itself. Requests are sent one at a time; it is a small embedded device."""
 
     def __init__(self, session: aiohttp.ClientSession, host: str, port: int) -> None:
         """Create a client for the Dragonfly at host:port, using the caller's session."""
         self._session = session
         self._request_lock = asyncio.Lock()
         self.base_url = f"http://{host}:{port}"
+        self.configuration_url = self.base_url
 
     async def get_firmware(self) -> str:
         """Return the firmware version, e.g. '6.27'.
@@ -105,7 +154,7 @@ class DragonflyClient:
         words = [group, command, *(str(argument) for argument in arguments)]
         url = f"{self.base_url}/slp/{'/'.join(words)}"
         try:
-            async with self._request_lock, self._session.get(url, timeout=REQUEST_TIMEOUT) as response:
+            async with self._request_lock, self._session.get(url, timeout=DIRECT_REQUEST_TIMEOUT) as response:
                 response.raise_for_status()
                 reply = (await response.text()).strip()
         except (aiohttp.ClientError, TimeoutError) as error:
@@ -129,3 +178,93 @@ def _number(payload: str) -> int:
 def _bits(mask: int) -> tuple[bool, ...]:
     """Channel n is bit n of the mask."""
     return tuple(bool(mask >> index & 1) for index in range(CHANNEL_COUNT))
+
+
+class BridgeClient:
+    """Talks to the REST bridge (server.py in this repository), which talks UDP to the Dragonfly.
+
+    The bridge's relay interlock, if configured, applies to every change made here.
+    """
+
+    def __init__(self, session: aiohttp.ClientSession, host: str, port: int) -> None:
+        """Create a client for the bridge at host:port, using the caller's session."""
+        self._session = session
+        self.base_url = f"http://{host}:{port}"
+        self.configuration_url = f"{self.base_url}/docs"
+
+    async def get_info(self) -> DragonflyInfo:
+        """Read the firmware version and the label of every relay and input.
+
+        Raises DragonflyUnreachableError if the bridge is up but the Dragonfly is not,
+        and BridgeTooOldError if the bridge does not report sensors' on/off states.
+        """
+        health = await self._request("GET", "/health")
+        relays, sensors = _channels(await self._request("GET", "/all"))
+        if any("active" not in sensor for sensor in sensors):
+            raise BridgeTooOldError("The bridge is older than version 0.16; update its Docker image")
+        # The bridge reports e.g. "Dragonfly fwv 6.27".
+        firmware = str(health.get("dragonfly") or "").rpartition("fwv ")[2]
+        return DragonflyInfo(
+            firmware, tuple(str(relay["name"]) for relay in relays), tuple(str(sensor["name"]) for sensor in sensors)
+        )
+
+    async def get_state(self) -> DragonflyState:
+        """Read every relay and every input."""
+        relays, sensors = _channels(await self._request("GET", "/all"))
+        try:
+            return DragonflyState(
+                tuple(_bridge_relay_energised(relay["state"]) for relay in relays),
+                tuple(sensor["active"] is True for sensor in sensors),
+            )
+        except KeyError as error:
+            raise DragonflyReplyError(f"The bridge's reply is missing {error}") from error
+
+    async def set_relay(self, index: int, *, energised: bool) -> None:
+        """Energise or release a relay. The bridge reads the relay back before answering.
+
+        Raises DragonflyReplyError if the bridge's interlock refuses, or the relay did not change.
+        """
+        state = BRIDGE_ENERGISED if energised else BRIDGE_RELEASED
+        await self._request("PUT", f"/relay/{index}", {"state": state})
+
+    async def _request(self, method: str, path: str, params: dict[str, str] | None = None) -> dict[str, object]:
+        try:
+            async with self._session.request(
+                method, self.base_url + path, params=params, timeout=BRIDGE_REQUEST_TIMEOUT
+            ) as response:
+                status = response.status
+                body = await response.json(content_type=None)
+        except (aiohttp.ClientError, TimeoutError) as error:
+            raise DragonflyConnectionError(f"Cannot reach the bridge at {self.base_url}: {error!r}") from error
+        except ValueError as error:
+            raise DragonflyReplyError(f"The bridge at {self.base_url} did not answer with JSON") from error
+
+        if not isinstance(body, dict):
+            raise DragonflyReplyError(f"Unexpected reply from the bridge: {body!r}")
+        if status == HTTPStatus.OK:
+            return body
+        detail = str(body.get("detail") or body.get("dragonfly") or f"HTTP {status}")
+        if status in (HTTPStatus.SERVICE_UNAVAILABLE, HTTPStatus.GATEWAY_TIMEOUT):
+            raise DragonflyUnreachableError(detail)
+        raise DragonflyReplyError(detail)
+
+
+def _channels(body: dict[str, object]) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
+    """The relays and sensors in the body of the bridge's GET /all."""
+    relays, sensors = body.get("relays"), body.get("sensors")
+    for channels in (relays, sensors):
+        if not (
+            isinstance(channels, list)
+            and len(channels) == CHANNEL_COUNT
+            and all(isinstance(channel, dict) and "name" in channel for channel in channels)
+        ):
+            raise DragonflyReplyError("The reply does not list 8 relays and 8 sensors as the bridge's does")
+    return relays, sensors  # type: ignore[return-value]
+
+
+def _bridge_relay_energised(state: object) -> bool:
+    if state == BRIDGE_ENERGISED:
+        return True
+    if state == BRIDGE_RELEASED:
+        return False
+    raise DragonflyReplyError(f"Relay state {state!r} from the bridge is neither 'open' nor 'closed'")

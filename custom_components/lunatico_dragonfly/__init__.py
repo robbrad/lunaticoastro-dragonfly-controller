@@ -1,4 +1,4 @@
-"""Lunatico Dragonfly relay and sensor controller, over its built-in HTTP API."""
+"""Lunatico Dragonfly relay and sensor controller, reached directly or through the REST bridge."""
 
 from __future__ import annotations
 
@@ -6,7 +6,8 @@ from homeassistant.const import CONF_HOST, CONF_PORT, Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from .api import DragonflyClient
+from .api import Connection, create_client
+from .const import CONF_CONNECTION
 from .coordinator import DragonflyConfigEntry, DragonflyCoordinator, DragonflyRuntimeData
 from .options import Options
 
@@ -16,7 +17,8 @@ PLATFORMS = [Platform.BINARY_SENSOR, Platform.COVER, Platform.SWITCH]
 async def async_setup_entry(hass: HomeAssistant, entry: DragonflyConfigEntry) -> bool:
     """Set up one Dragonfly."""
     options = Options.from_mapping(entry.options)
-    client = DragonflyClient(async_get_clientsession(hass), entry.data[CONF_HOST], entry.data[CONF_PORT])
+    connection = Connection(entry.data.get(CONF_CONNECTION, Connection.DIRECT))
+    client = create_client(async_get_clientsession(hass), connection, entry.data[CONF_HOST], entry.data[CONF_PORT])
     coordinator = DragonflyCoordinator(hass, entry, client, options)
     await coordinator.async_config_entry_first_refresh()
 

@@ -5,17 +5,32 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 
 import voluptuous as vol
-from homeassistant.config_entries import ConfigEntryState, ConfigFlow, ConfigFlowResult, OptionsFlow
+from homeassistant.config_entries import (
+    SOURCE_RECONFIGURE,
+    ConfigEntryState,
+    ConfigFlow,
+    ConfigFlowResult,
+    OptionsFlow,
+)
 from homeassistant.const import CONF_HOST, CONF_PORT
 from homeassistant.core import callback
 from homeassistant.helpers import selector
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from .api import CHANNEL_COUNT, DragonflyClient, DragonflyConnectionError, DragonflyError
+from .api import (
+    CHANNEL_COUNT,
+    BridgeTooOldError,
+    Connection,
+    DragonflyConnectionError,
+    DragonflyError,
+    DragonflyUnreachableError,
+    create_client,
+)
 from .const import (
     CONF_BUTTON_MODE,
     CONF_CLOSE_RELAY,
     CONF_CLOSED_SENSOR,
+    CONF_CONNECTION,
     CONF_MOVE_REQUIRES_ON,
     CONF_OPEN_BLOCKED_BY,
     CONF_OPEN_RELAY,
@@ -25,7 +40,8 @@ from .const import (
     CONF_ROOF_ENABLED,
     CONF_SCAN_INTERVAL,
     CONF_TRAVEL_TIMEOUT,
-    DEFAULT_PORT,
+    DEFAULT_BRIDGE_PORT,
+    DEFAULT_DIRECT_PORT,
     DEFAULT_PULSE_SECONDS,
     DEFAULT_SCAN_INTERVAL_SECONDS,
     DEFAULT_TRAVEL_TIMEOUT_SECONDS,
@@ -46,7 +62,7 @@ def _seconds(minimum: float, maximum: float, step: float = 1) -> selector.Number
 
 
 class DragonflyConfigFlow(ConfigFlow, domain=DOMAIN):
-    """Asks where the Dragonfly is, and checks it answers."""
+    """Asks how to reach the Dragonfly (directly or through the bridge) and checks it answers."""
 
     VERSION = 1
 
@@ -57,55 +73,69 @@ class DragonflyConfigFlow(ConfigFlow, domain=DOMAIN):
         return DragonflyOptionsFlow()
 
     async def async_step_user(self, user_input: dict[str, object] | None = None) -> ConfigFlowResult:
-        """Add a Dragonfly."""
-        errors: dict[str, str] = {}
-        if user_input is not None:
-            address = _address(user_input)
-            self._async_abort_entries_match(address)
-            errors = await self._check_dragonfly(address)
-            if not errors:
-                return self.async_create_entry(title="Dragonfly", data=address)
-        return self.async_show_form(step_id="user", data_schema=_address_schema(user_input or {}), errors=errors)
+        """Add a Dragonfly: choose the kind of connection."""
+        return self.async_show_menu(step_id="user", menu_options=list(Connection))
 
     async def async_step_reconfigure(self, user_input: dict[str, object] | None = None) -> ConfigFlowResult:
-        """Point an existing entry at a Dragonfly whose address has changed."""
-        entry = self._get_reconfigure_entry()
+        """Change an existing entry's address or kind of connection."""
+        return self.async_show_menu(step_id="reconfigure", menu_options=list(Connection))
+
+    async def async_step_direct(self, user_input: dict[str, object] | None = None) -> ConfigFlowResult:
+        """Ask for the Dragonfly's own address."""
+        return await self._address_step(Connection.DIRECT, DEFAULT_DIRECT_PORT, user_input)
+
+    async def async_step_bridge(self, user_input: dict[str, object] | None = None) -> ConfigFlowResult:
+        """Ask for the REST bridge's address."""
+        return await self._address_step(Connection.BRIDGE, DEFAULT_BRIDGE_PORT, user_input)
+
+    async def _address_step(
+        self, connection: Connection, default_port: int, user_input: dict[str, object] | None
+    ) -> ConfigFlowResult:
+        reconfiguring = self.source == SOURCE_RECONFIGURE
         errors: dict[str, str] = {}
         if user_input is not None:
-            address = _address(user_input)
-            errors = await self._check_dragonfly(address)
+            data = {
+                CONF_CONNECTION: connection.value,
+                CONF_HOST: str(user_input[CONF_HOST]).strip(),
+                CONF_PORT: int(str(user_input[CONF_PORT])),
+            }
+            if not reconfiguring:
+                self._async_abort_entries_match(data)
+            errors = await self._check(connection, data)
+            if not errors and reconfiguring:
+                return self.async_update_reload_and_abort(self._get_reconfigure_entry(), data=data)
             if not errors:
-                return self.async_update_reload_and_abort(entry, data=address)
-        return self.async_show_form(
-            step_id="reconfigure", data_schema=_address_schema(user_input or entry.data), errors=errors
-        )
+                return self.async_create_entry(title="Dragonfly", data=data)
 
-    async def _check_dragonfly(self, address: Mapping[str, object]) -> dict[str, str]:
-        client = DragonflyClient(
-            async_get_clientsession(self.hass), str(address[CONF_HOST]), int(str(address[CONF_PORT]))
+        shown: Mapping[str, object] = user_input or {}
+        if not shown and reconfiguring and self._get_reconfigure_entry().data.get(CONF_CONNECTION) == connection:
+            shown = self._get_reconfigure_entry().data
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_HOST, default=shown.get(CONF_HOST, vol.UNDEFINED)): selector.TextSelector(),
+                vol.Required(CONF_PORT, default=shown.get(CONF_PORT, default_port)): vol.All(
+                    vol.Coerce(int), vol.Range(min=1, max=65535)
+                ),
+            }
+        )
+        return self.async_show_form(step_id=connection.value, data_schema=schema, errors=errors)
+
+    async def _check(self, connection: Connection, data: Mapping[str, object]) -> dict[str, str]:
+        """Read the Dragonfly once, and say what is wrong if that fails."""
+        client = create_client(
+            async_get_clientsession(self.hass), connection, str(data[CONF_HOST]), int(str(data[CONF_PORT]))
         )
         try:
-            await client.get_firmware()
+            await client.get_info()
         except DragonflyConnectionError:
             return {"base": "cannot_connect"}
+        except DragonflyUnreachableError:
+            return {"base": "dragonfly_unreachable"}
+        except BridgeTooOldError:
+            return {"base": "bridge_too_old"}
         except DragonflyError:
-            return {"base": "not_a_dragonfly"}
+            return {"base": "not_a_bridge" if connection is Connection.BRIDGE else "not_a_dragonfly"}
         return {}
-
-
-def _address(user_input: Mapping[str, object]) -> dict[str, object]:
-    return {CONF_HOST: str(user_input[CONF_HOST]).strip(), CONF_PORT: int(str(user_input[CONF_PORT]))}
-
-
-def _address_schema(defaults: Mapping[str, object]) -> vol.Schema:
-    return vol.Schema(
-        {
-            vol.Required(CONF_HOST, default=defaults.get(CONF_HOST, vol.UNDEFINED)): selector.TextSelector(),
-            vol.Required(CONF_PORT, default=defaults.get(CONF_PORT, DEFAULT_PORT)): vol.All(
-                vol.Coerce(int), vol.Range(min=1, max=65535)
-            ),
-        }
-    )
 
 
 class DragonflyOptionsFlow(OptionsFlow):

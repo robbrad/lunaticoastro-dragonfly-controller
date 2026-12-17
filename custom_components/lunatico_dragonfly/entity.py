@@ -29,7 +29,7 @@ class DragonflyEntity(CoordinatorEntity[DragonflyCoordinator]):
             manufacturer=MANUFACTURER,
             model=MODEL,
             sw_version=coordinator.info.firmware,
-            configuration_url=coordinator.client.base_url,
+            configuration_url=coordinator.client.configuration_url,
         )
 
     async def _set_relay(self, index: int, *, energised: bool) -> None:

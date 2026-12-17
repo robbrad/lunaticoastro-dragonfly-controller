@@ -20,7 +20,6 @@ from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.event import async_call_later
-from homeassistant.util import dt as dt_util
 
 from .const import MOVING_POLL_SECONDS
 from .coordinator import DragonflyConfigEntry
@@ -73,9 +72,10 @@ class DragonflyRoofCover(DragonflyEntity, CoverEntity):
         # A move this entity started that has not reached its limit switch yet.
         self._started: _Travel | None = None
         self._pulse_in_progress = False
-        # When the current move must have finished by; None while the roof is still.
-        self._move_deadline: datetime | None = None
+        # Runs while a move is under way, and fires if it takes longer than the travel timeout.
         self._cancel_deadline_timer: CALLBACK_TYPE | None = None
+        # Set when that timer fires, until the roof is seen to have stopped.
+        self._move_is_overdue = False
         self._cancel_moving_poll: CALLBACK_TYPE | None = None
         # One open, close or stop at a time, so two requests can't interleave and press both buttons.
         self._command_lock = asyncio.Lock()
@@ -200,13 +200,11 @@ class DragonflyRoofCover(DragonflyEntity, CoverEntity):
 
         if self._cancel_moving_poll is None:
             self._cancel_moving_poll = async_call_later(self.hass, MOVING_POLL_SECONDS, self._poll_while_moving)
-        now = dt_util.utcnow()
-        if self._move_deadline is None:
-            self._move_deadline = now + self._roof.travel_timeout
-            self._cancel_deadline_timer = async_call_later(self.hass, self._roof.travel_timeout, self._deadline_passed)
-        elif now >= self._move_deadline:
+        if self._move_is_overdue:
             # Still moving after an earlier attempt to stop it failed; try again.
             self._run(self._stop_overdue_move())
+        elif self._cancel_deadline_timer is None:
+            self._cancel_deadline_timer = async_call_later(self.hass, self._roof.travel_timeout, self._deadline_passed)
 
     def _should_release(self, travel: _Travel) -> bool:
         """Whether a pressed button has done its job."""
@@ -230,6 +228,7 @@ class DragonflyRoofCover(DragonflyEntity, CoverEntity):
     @callback
     def _deadline_passed(self, _now: datetime) -> None:
         self._cancel_deadline_timer = None
+        self._move_is_overdue = True
         self._run(self._stop_overdue_move())
 
     async def _stop_overdue_move(self) -> None:
@@ -259,7 +258,7 @@ class DragonflyRoofCover(DragonflyEntity, CoverEntity):
         self.coordinator.config_entry.async_create_background_task(self.hass, logged(), "dragonfly roof supervision")
 
     def _clear_deadline(self) -> None:
-        self._move_deadline = None
+        self._move_is_overdue = False
         if self._cancel_deadline_timer:
             self._cancel_deadline_timer()
             self._cancel_deadline_timer = None

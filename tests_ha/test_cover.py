@@ -4,7 +4,6 @@ import asyncio
 from collections.abc import Mapping
 
 import pytest
-from freezegun.api import FrozenDateTimeFactory
 from homeassistant.components.cover import CoverEntityFeature, CoverState
 from homeassistant.const import ATTR_SUPPORTED_FEATURES, STATE_OFF, STATE_ON, STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
@@ -25,7 +24,7 @@ from custom_components.lunatico_dragonfly.const import (
 )
 from custom_components.lunatico_dragonfly.options import ButtonMode
 
-from .conftest import LIMIT_NOT_REACHED, LIMIT_REACHED, HttpDragonfly, poll, setup_integration
+from .conftest import LIMIT_NOT_REACHED, LIMIT_REACHED, Dragonfly, poll, setup_integration
 
 ROOF = "cover.dragonfly_roof"
 OPEN_RELAY = 0
@@ -68,12 +67,12 @@ def single_button_roof_options() -> Mapping[str, object]:
     )
 
 
-def buttons(dragonfly: HttpDragonfly) -> list[int]:
+def buttons(dragonfly: Dragonfly) -> list[int]:
     """The [open, close] button relays: 1 is pressed."""
     return [dragonfly.device.relays[OPEN_RELAY], dragonfly.device.relays[CLOSE_RELAY]]
 
 
-def roof_is(dragonfly: HttpDragonfly, *, open_limit: bool, closed_limit: bool) -> None:
+def roof_is(dragonfly: Dragonfly, *, open_limit: bool, closed_limit: bool) -> None:
     dragonfly.device.sensors[OPEN_LIMIT_SENSOR] = LIMIT_REACHED if open_limit else LIMIT_NOT_REACHED
     dragonfly.device.sensors[CLOSED_LIMIT_SENSOR] = LIMIT_REACHED if closed_limit else LIMIT_NOT_REACHED
 
@@ -86,13 +85,13 @@ async def call(hass: HomeAssistant, service: str) -> None:
 # --- Set-up ---------------------------------------------------------------------------------
 
 
-async def test_no_roof_entity_unless_one_is_configured(hass: HomeAssistant, dragonfly: HttpDragonfly) -> None:
+async def test_no_roof_entity_unless_one_is_configured(hass: HomeAssistant, dragonfly: Dragonfly) -> None:
     await setup_integration(hass, dragonfly)
 
     assert hass.states.get(ROOF) is None
 
 
-async def test_roof_replaces_its_button_switches(hass: HomeAssistant, dragonfly: HttpDragonfly) -> None:
+async def test_roof_replaces_its_button_switches(hass: HomeAssistant, dragonfly: Dragonfly) -> None:
     entry = await setup_integration(hass, dragonfly)
     assert hass.states.get("switch.dragonfly_roof_control_open") is not None
 
@@ -107,7 +106,7 @@ async def test_roof_replaces_its_button_switches(hass: HomeAssistant, dragonfly:
 
 
 async def test_removing_the_roof_removes_its_entity_and_restores_the_switches(
-    hass: HomeAssistant, dragonfly: HttpDragonfly
+    hass: HomeAssistant, dragonfly: Dragonfly
 ) -> None:
     entry = await setup_integration(hass, dragonfly, roof_options())
 
@@ -118,7 +117,7 @@ async def test_removing_the_roof_removes_its_entity_and_restores_the_switches(
     assert hass.states.get("switch.dragonfly_roof_control_open").state == STATE_OFF
 
 
-async def test_roof_between_its_limit_switches_reads_open(hass: HomeAssistant, dragonfly: HttpDragonfly) -> None:
+async def test_roof_between_its_limit_switches_reads_open(hass: HomeAssistant, dragonfly: Dragonfly) -> None:
     roof_is(dragonfly, open_limit=False, closed_limit=False)
 
     await setup_integration(hass, dragonfly, roof_options())
@@ -130,7 +129,7 @@ async def test_roof_between_its_limit_switches_reads_open(hass: HomeAssistant, d
 
 
 async def test_open_holds_the_open_button_and_releases_it_at_the_open_limit(
-    hass: HomeAssistant, dragonfly: HttpDragonfly
+    hass: HomeAssistant, dragonfly: Dragonfly
 ) -> None:
     await setup_integration(hass, dragonfly, roof_options())
 
@@ -148,7 +147,7 @@ async def test_open_holds_the_open_button_and_releases_it_at_the_open_limit(
 
 
 async def test_close_holds_the_close_button_and_releases_it_at_the_closed_limit(
-    hass: HomeAssistant, dragonfly: HttpDragonfly
+    hass: HomeAssistant, dragonfly: Dragonfly
 ) -> None:
     roof_is(dragonfly, open_limit=True, closed_limit=False)
     await setup_integration(hass, dragonfly, roof_options())
@@ -164,13 +163,11 @@ async def test_close_holds_the_close_button_and_releases_it_at_the_closed_limit(
     assert hass.states.get(ROOF).state == CoverState.CLOSED
 
 
-async def test_the_other_button_is_released_before_one_is_pressed(
-    hass: HomeAssistant, dragonfly: HttpDragonfly
-) -> None:
+async def test_the_other_button_is_released_before_one_is_pressed(hass: HomeAssistant, dragonfly: Dragonfly) -> None:
     roof_is(dragonfly, open_limit=False, closed_limit=False)
     await setup_integration(hass, dragonfly, roof_options())
     await call(hass, "open_cover")
-    dragonfly.requests.clear()
+    dragonfly.device.received.clear()
 
     await call(hass, "close_cover")
 
@@ -179,7 +176,7 @@ async def test_the_other_button_is_released_before_one_is_pressed(
 
 
 async def test_open_and_close_requested_together_never_press_both_buttons(
-    hass: HomeAssistant, dragonfly: HttpDragonfly
+    hass: HomeAssistant, dragonfly: Dragonfly
 ) -> None:
     roof_is(dragonfly, open_limit=False, closed_limit=False)
     await setup_integration(hass, dragonfly, roof_options())
@@ -190,12 +187,12 @@ async def test_open_and_close_requested_together_never_press_both_buttons(
 
 
 async def test_a_button_is_not_pressed_if_the_other_one_will_not_release(
-    hass: HomeAssistant, dragonfly: HttpDragonfly
+    hass: HomeAssistant, dragonfly: Dragonfly
 ) -> None:
     roof_is(dragonfly, open_limit=False, closed_limit=False)
     await setup_integration(hass, dragonfly, roof_options())
     await call(hass, "open_cover")
-    dragonfly.ignores_relay_changes = True
+    dragonfly.device.ignores_relay_changes = True
 
     with pytest.raises(HomeAssistantError, match="Could not release Dragonfly relay 0"):
         await call(hass, "close_cover")
@@ -204,7 +201,7 @@ async def test_a_button_is_not_pressed_if_the_other_one_will_not_release(
 
 
 async def test_hold_mode_leaves_the_button_pressed_after_the_roof_arrives(
-    hass: HomeAssistant, dragonfly: HttpDragonfly
+    hass: HomeAssistant, dragonfly: Dragonfly
 ) -> None:
     await setup_integration(hass, dragonfly, roof_options(ButtonMode.HOLD))
 
@@ -216,9 +213,7 @@ async def test_hold_mode_leaves_the_button_pressed_after_the_roof_arrives(
     assert hass.states.get(ROOF).state == CoverState.OPEN
 
 
-async def test_closing_a_roof_that_is_already_closed_presses_nothing(
-    hass: HomeAssistant, dragonfly: HttpDragonfly
-) -> None:
+async def test_closing_a_roof_that_is_already_closed_presses_nothing(hass: HomeAssistant, dragonfly: Dragonfly) -> None:
     await setup_integration(hass, dragonfly, roof_options())
 
     await call(hass, "close_cover")
@@ -226,7 +221,7 @@ async def test_closing_a_roof_that_is_already_closed_presses_nothing(
     assert dragonfly.relay_changes == []
 
 
-async def test_stop_releases_both_buttons(hass: HomeAssistant, dragonfly: HttpDragonfly) -> None:
+async def test_stop_releases_both_buttons(hass: HomeAssistant, dragonfly: Dragonfly) -> None:
     await setup_integration(hass, dragonfly, roof_options())
     await call(hass, "open_cover")
     roof_is(dragonfly, open_limit=False, closed_limit=False)
@@ -237,7 +232,7 @@ async def test_stop_releases_both_buttons(hass: HomeAssistant, dragonfly: HttpDr
     assert hass.states.get(ROOF).state == CoverState.OPEN
 
 
-async def test_a_held_move_is_still_supervised_after_a_reload(hass: HomeAssistant, dragonfly: HttpDragonfly) -> None:
+async def test_a_held_move_is_still_supervised_after_a_reload(hass: HomeAssistant, dragonfly: Dragonfly) -> None:
     entry = await setup_integration(hass, dragonfly, roof_options())
     await call(hass, "open_cover")
     roof_is(dragonfly, open_limit=False, closed_limit=False)
@@ -256,37 +251,33 @@ async def test_a_held_move_is_still_supervised_after_a_reload(hass: HomeAssistan
 
 
 async def test_a_move_that_never_reaches_its_limit_is_stopped_after_the_travel_timeout(
-    hass: HomeAssistant, dragonfly: HttpDragonfly, freezer: FrozenDateTimeFactory
+    hass: HomeAssistant, dragonfly: Dragonfly
 ) -> None:
     await setup_integration(hass, dragonfly, roof_options())
     await call(hass, "open_cover")
     roof_is(dragonfly, open_limit=False, closed_limit=False)
 
-    freezer.tick(TRAVEL_TIMEOUT_SECONDS - 1)
-    await poll(hass, seconds=0)
+    await poll(hass, seconds=TRAVEL_TIMEOUT_SECONDS - 1)
     assert buttons(dragonfly) == [1, 0]
 
-    freezer.tick(2)
-    await poll(hass, seconds=0)
+    await poll(hass, seconds=TRAVEL_TIMEOUT_SECONDS + 1)
 
     assert buttons(dragonfly) == RELEASED
 
 
 async def test_an_overdue_move_is_stopped_on_a_later_poll_if_the_first_attempt_failed(
-    hass: HomeAssistant, dragonfly: HttpDragonfly, freezer: FrozenDateTimeFactory
+    hass: HomeAssistant, dragonfly: Dragonfly
 ) -> None:
     await setup_integration(hass, dragonfly, roof_options())
     await call(hass, "open_cover")
     roof_is(dragonfly, open_limit=False, closed_limit=False)
 
-    dragonfly.ignores_relay_changes = True
-    freezer.tick(TRAVEL_TIMEOUT_SECONDS + 1)
-    await poll(hass, seconds=0)
+    dragonfly.device.ignores_relay_changes = True
+    await poll(hass, seconds=TRAVEL_TIMEOUT_SECONDS + 1)
     assert buttons(dragonfly) == [1, 0]
 
-    dragonfly.ignores_relay_changes = False
-    freezer.tick(2)
-    await poll(hass, seconds=0)
+    dragonfly.device.ignores_relay_changes = False
+    await poll(hass, seconds=2)
 
     assert buttons(dragonfly) == RELEASED
 
@@ -295,7 +286,7 @@ async def test_an_overdue_move_is_stopped_on_a_later_poll_if_the_first_attempt_f
 
 
 async def test_pulse_mode_presses_and_releases_the_button_then_tracks_the_move(
-    hass: HomeAssistant, dragonfly: HttpDragonfly
+    hass: HomeAssistant, dragonfly: Dragonfly
 ) -> None:
     await setup_integration(hass, dragonfly, roof_options(ButtonMode.PULSE))
 
@@ -312,7 +303,7 @@ async def test_pulse_mode_presses_and_releases_the_button_then_tracks_the_move(
     assert buttons(dragonfly) == RELEASED
 
 
-async def test_a_pulsed_roof_offers_no_stop(hass: HomeAssistant, dragonfly: HttpDragonfly) -> None:
+async def test_a_pulsed_roof_offers_no_stop(hass: HomeAssistant, dragonfly: Dragonfly) -> None:
     await setup_integration(hass, dragonfly, roof_options(ButtonMode.PULSE))
 
     features = hass.states.get(ROOF).attributes[ATTR_SUPPORTED_FEATURES]
@@ -321,7 +312,7 @@ async def test_a_pulsed_roof_offers_no_stop(hass: HomeAssistant, dragonfly: Http
 
 
 async def test_a_pulsed_button_found_stuck_down_is_released_on_the_next_poll(
-    hass: HomeAssistant, dragonfly: HttpDragonfly
+    hass: HomeAssistant, dragonfly: Dragonfly
 ) -> None:
     await setup_integration(hass, dragonfly, roof_options(ButtonMode.PULSE))
 
@@ -331,9 +322,7 @@ async def test_a_pulsed_button_found_stuck_down_is_released_on_the_next_poll(
     assert buttons(dragonfly) == RELEASED
 
 
-async def test_a_pulsed_move_that_times_out_stops_reading_as_opening(
-    hass: HomeAssistant, dragonfly: HttpDragonfly
-) -> None:
+async def test_a_pulsed_move_that_times_out_stops_reading_as_opening(hass: HomeAssistant, dragonfly: Dragonfly) -> None:
     await setup_integration(hass, dragonfly, roof_options(ButtonMode.PULSE))
     await call(hass, "open_cover")
     roof_is(dragonfly, open_limit=False, closed_limit=False)
@@ -349,7 +338,7 @@ async def test_a_pulsed_move_that_times_out_stops_reading_as_opening(
 
 
 async def test_single_button_roof_pulses_its_one_relay_to_open_and_to_close(
-    hass: HomeAssistant, dragonfly: HttpDragonfly
+    hass: HomeAssistant, dragonfly: Dragonfly
 ) -> None:
     await setup_integration(hass, dragonfly, single_button_roof_options())
 
@@ -359,7 +348,7 @@ async def test_single_button_roof_pulses_its_one_relay_to_open_and_to_close(
 
     roof_is(dragonfly, open_limit=True, closed_limit=False)
     await poll(hass, seconds=1)
-    dragonfly.requests.clear()
+    dragonfly.device.received.clear()
     await call(hass, "close_cover")
 
     assert dragonfly.relay_changes == [PRESS_SINGLE, RELEASE_SINGLE]
@@ -368,7 +357,7 @@ async def test_single_button_roof_pulses_its_one_relay_to_open_and_to_close(
 
 @pytest.mark.parametrize("service", ["open_cover", "close_cover"])
 async def test_single_button_roof_between_its_limits_is_not_moved(
-    hass: HomeAssistant, dragonfly: HttpDragonfly, service: str
+    hass: HomeAssistant, dragonfly: Dragonfly, service: str
 ) -> None:
     roof_is(dragonfly, open_limit=False, closed_limit=False)
     await setup_integration(hass, dragonfly, single_button_roof_options())
@@ -385,7 +374,7 @@ async def test_single_button_roof_between_its_limits_is_not_moved(
 @pytest.mark.parametrize("service", ["open_cover", "close_cover"])
 @pytest.mark.parametrize("parked", [STATE_OFF, STATE_UNAVAILABLE, None])
 async def test_roof_does_not_move_either_way_unless_every_required_entity_is_on(
-    hass: HomeAssistant, dragonfly: HttpDragonfly, service: str, parked: str | None
+    hass: HomeAssistant, dragonfly: Dragonfly, service: str, parked: str | None
 ) -> None:
     roof_is(dragonfly, open_limit=False, closed_limit=False)
     if parked is not None:
@@ -400,7 +389,7 @@ async def test_roof_does_not_move_either_way_unless_every_required_entity_is_on(
 
 @pytest.mark.parametrize("raining", [STATE_ON, STATE_UNAVAILABLE])
 async def test_roof_does_not_open_unless_every_blocking_entity_is_off(
-    hass: HomeAssistant, dragonfly: HttpDragonfly, raining: str
+    hass: HomeAssistant, dragonfly: Dragonfly, raining: str
 ) -> None:
     hass.states.async_set(RAINING, raining)
     await setup_integration(hass, dragonfly, roof_options(**{CONF_OPEN_BLOCKED_BY: [RAINING]}))
@@ -411,9 +400,7 @@ async def test_roof_does_not_open_unless_every_blocking_entity_is_off(
     assert dragonfly.relay_changes == []
 
 
-async def test_roof_still_closes_while_an_open_blocking_entity_is_on(
-    hass: HomeAssistant, dragonfly: HttpDragonfly
-) -> None:
+async def test_roof_still_closes_while_an_open_blocking_entity_is_on(hass: HomeAssistant, dragonfly: Dragonfly) -> None:
     roof_is(dragonfly, open_limit=True, closed_limit=False)
     hass.states.async_set(RAINING, STATE_ON)
     await setup_integration(hass, dragonfly, roof_options(**{CONF_OPEN_BLOCKED_BY: [RAINING]}))
@@ -424,7 +411,7 @@ async def test_roof_still_closes_while_an_open_blocking_entity_is_on(
 
 
 async def test_roof_moves_when_the_safety_entities_allow_and_stop_ignores_them(
-    hass: HomeAssistant, dragonfly: HttpDragonfly
+    hass: HomeAssistant, dragonfly: Dragonfly
 ) -> None:
     hass.states.async_set(MOUNT_PARKED, STATE_ON)
     hass.states.async_set(RAINING, STATE_OFF)
@@ -439,11 +426,9 @@ async def test_roof_moves_when_the_safety_entities_allow_and_stop_ignores_them(
     assert buttons(dragonfly) == RELEASED
 
 
-async def test_roof_does_not_move_when_the_dragonfly_cannot_be_read(
-    hass: HomeAssistant, dragonfly: HttpDragonfly
-) -> None:
+async def test_roof_does_not_move_when_the_dragonfly_cannot_be_read(hass: HomeAssistant, dragonfly: Dragonfly) -> None:
     await setup_integration(hass, dragonfly, roof_options())
-    dragonfly.canned_reply = "<html>rebooting</html>"
+    dragonfly.device.canned_reply = "<html>rebooting</html>"
 
     with pytest.raises(HomeAssistantError, match="could not be read"):
         await call(hass, "open_cover")
