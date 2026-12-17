@@ -17,6 +17,28 @@ Scripts, other software ──HTTP──▶ REST bridge ──UDP :10000──�
 
 The Dragonfly has **no authentication** on any of its interfaces, and neither does the bridge. Anything that can reach them on the network can switch relays, so keep them on a network only trusted devices can reach.
 
+## Direct or through the bridge?
+
+The Home Assistant integration talks to the Dragonfly directly. The bridge is a separate route to the same relays. This is why the integration does not go through the bridge, and when the bridge is still the right tool.
+
+| | Direct (the integration) | Through the bridge |
+|---|---|---|
+| What you run | Nothing extra | A Docker container, on a machine that must stay up |
+| What can fail | Home Assistant, the network, the Dragonfly | All of those, plus the bridge and its host |
+| How it talks to the Dragonfly | The Dragonfly's own web interface, port 80 | The Dragonfly's UDP protocol, port 10000 |
+| Cost of one reading | 2 requests | About 32 UDP exchanges |
+| On/off for an input | The Dragonfly's own reading, using the threshold set in the Dragonfly | The raw 0-1023 reading; you choose the threshold |
+| Never pressing both roof buttons | Enforced inside the roof entity, for everything Home Assistant does | Enforced inside the bridge, for every program that goes through it |
+| Firmware | Needs the web interface (`/slp/...`); checked on 6.27 | Any firmware that speaks the UDP protocol |
+
+**Use the integration directly** if Home Assistant is what controls your observatory. It is fewer parts between a button on your dashboard and the roof, and fewer things to keep running at a remote site.
+
+**Use the bridge** if something other than Home Assistant needs to switch relays (your own scripts, another automation system), and especially if several things do. Its interlock is then the one place that stops two of them pressing open and close together. For that to be a real guarantee, firewall the Dragonfly so that only the bridge can reach it. Otherwise anything on the network can still switch relays behind the bridge's back.
+
+**Avoid mixing them for the roof.** Neither side knows what the other is doing: the bridge's interlock does not see relay changes made by the integration, and the integration's roof entity does not see requests made through the bridge until its next reading. If both can reach the roof relays, pick one of them to move the roof.
+
+The integration does not offer a "connect through the bridge" option. It would mean two versions of the code that moves the roof, and that code is the part that most needs to stay simple and well tested. If you need it, for example because your firmware has no web interface, or because your Dragonfly is firewalled so that only the bridge can reach it, please [open an issue](https://github.com/robbrad/lunaticoastro-dragonfly-controller/issues).
+
 ## Home Assistant
 
 The integration talks to the web interface built into the Dragonfly (`http://<dragonfly>/slp/...`), so it needs no bridge, no YAML and no extra software. It has been checked against a Dragonfly on firmware 6.27.
@@ -81,7 +103,7 @@ If you followed [Lunatico's Home Assistant write-up](https://lunaticoastro.com/d
 
 A small HTTP bridge for anything that isn't Home Assistant. It speaks the Dragonfly's UDP protocol and exposes a JSON API (read sensors and relays, set relays). Once the container is running, the interactive API docs are at `http://<host>:8080/docs`.
 
-The Home Assistant integration does not use the bridge. If you run both, the bridge's interlock below only covers requests made through the bridge.
+The Home Assistant integration does not use the bridge. See [Direct or through the bridge?](#direct-or-through-the-bridge) before running both.
 
 ### Safety features
 
