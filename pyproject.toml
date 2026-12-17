@@ -1,36 +1,23 @@
 [tool.poetry]
 name = "lunaticoastro-dragonfly-controller"
 version = "0.15.0"
-description = "Python Lib to control lunaticoastro dragonfly"
+description = "Python client, REST bridge and Home Assistant integration for the Lunatico Dragonfly relay controller"
+license = "Apache-2.0"
 readme = "README.md"
+repository = "https://github.com/robbrad/lunaticoastro-dragonfly-controller"
 authors = ["Robert Bradley <robbrad182@gmail.com>"]
 packages = [
     { include = "dragonfly_dome", from = "." },
 ]
 
+# The published package is the UDP client in dragonfly_dome/, which needs only the
+# standard library. The bridge (server.py) runs from the Docker image and takes its
+# dependencies from requirements.txt.
 [tool.poetry.dependencies]
 python = ">=3.10,<4.0"
-uvicorn = "^0.29.0"
-fastapi = "^0.111.0"
-
-[tool.poetry.dev-dependencies]
-black = "*"
-coverage = "*"
-flake8 = "*"
-jsonschema = "*"
-pylint = "*"
-pytest = "*"
-setuptools = "*"
-pytest-bdd = "*"
-allure-pytest-bdd = "*"
-pytest-xdist = {extras = ["psutil"], version = "*"}
-pyhamcrest = "*"
-
-[tool.poetry.scripts]
-lunaticoastro_dragonfly_controller = "dragonfly_dome:controller"
 
 [tool.pytest.ini_options]
-pythonpath = ["."]  # This may still be unnecessary depending on your structure
+pythonpath = ["."]
 
 [tool.poetry.urls]
 issues = "https://github.com/robbrad/lunaticoastro-dragonfly-controller/issues"

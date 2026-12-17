@@ -1,0 +1,4 @@
+# For the bridge and client tests: pip install -r requirements-test.txt && pytest
+-r requirements.txt
+pytest
+httpx
