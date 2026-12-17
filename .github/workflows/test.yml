@@ -5,8 +5,12 @@ on:
   push:
     branches: [ "master" ]
 
+permissions:
+  contents: read
+
 jobs:
-  test:
+  bridge:
+    name: Bridge and client
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -14,6 +18,37 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install
-        run: pip install -r requirements.txt pytest httpx
+        run: pip install -r requirements-test.txt
       - name: Test
         run: python -m pytest -q
+
+  home-assistant:
+    name: Home Assistant integration
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - name: Install
+        run: pip install -r tests_ha/requirements.txt
+      - name: Lint
+        run: |
+          ruff check .
+          ruff format --check .
+      - name: Test
+        run: python -m pytest tests_ha -q
+
+  validate:
+    name: Home Assistant and HACS validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Hassfest
+        uses: home-assistant/actions/hassfest@master
+      - name: HACS
+        uses: hacs/action@main
+        with:
+          category: integration
+          # No entry in the home-assistant/brands repository yet, so no icon is checked.
+          ignore: brands

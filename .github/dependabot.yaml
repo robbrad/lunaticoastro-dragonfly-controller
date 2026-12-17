@@ -10,10 +10,13 @@ updates:
       # Prefix all commit messages with "chore: "
       prefix: "chore"
 
+  # requirements.txt (the bridge image) and tests_ha/requirements.txt (which pins the
+  # Home Assistant version the integration is tested against).
   - package-ecosystem: "pip"
-    directory: "dragonfly_dome"
+    directories:
+      - "/"
+      - "/tests_ha"
     schedule:
-      interval: daily
-      time: "06:00"
+      interval: weekly
     commit-message:
       prefix: "chore"

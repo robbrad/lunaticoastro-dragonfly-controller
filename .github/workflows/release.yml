@@ -40,7 +40,8 @@ jobs:
         with:
           tag: ${{ env.RELEASE_VERSION }}
           generateReleaseNotes: true
-          prerelease: true
+          # A full release, not a pre-release: HACS only offers full releases as updates.
+          prerelease: false
           allowUpdates: true
 
       - name: Build and publish package
