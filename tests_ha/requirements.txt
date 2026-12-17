@@ -1,0 +1,8 @@
+# For the Home Assistant integration's tests: pip install -r tests_ha/requirements.txt && pytest tests_ha
+# This one package pins a matching Home Assistant, pytest and pytest-asyncio.
+pytest-homeassistant-custom-component==0.13.375
+ruff==0.17.7
+# The tests run the real bridge (server.py). Unpinned, so they resolve alongside Home
+# Assistant's own pins; the bridge's pinned versions are covered by its own tests.
+fastapi
+uvicorn

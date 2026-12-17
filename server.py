@@ -1,8 +1,9 @@
 """HTTP bridge to a Lunatico Dragonfly: read sensors and relays, and set relays.
 
 Run with `uvicorn server:app`. Configuration comes from environment variables
-(see Settings.from_env). Response shapes are relied on by Home Assistant
-(GET /all, PUT /relay/{id}?state=...), so change them only with care.
+(see Settings.from_env). Response shapes are relied on by Home Assistant, both
+by YAML rest sensors and by this repository's integration in bridge mode
+(GET /all, GET /health, PUT /relay/{id}?state=...), so only ever add to them.
 """
 import logging
 import os
@@ -119,7 +120,7 @@ def create_app(settings: Settings) -> FastAPI:
     @app.get("/sensor/{sensor_id}")
     def get_sensor_data(sensor_id: SensorId) -> dict[str, object]:
         with connect() as controller:
-            return {"sensor": controller.parse_sensor_info(controller.get_sensor_data(sensor_id))}
+            return {"sensor": read_sensors(controller)[sensor_id]}
 
     @app.get("/relay/{relay_id}")
     def get_relay_data(relay_id: RelayId) -> dict[str, object]:
@@ -170,7 +171,12 @@ def create_app(settings: Settings) -> FastAPI:
 
 
 def read_sensors(controller: DragonFlyDomeController) -> list[dict[str, object]]:
-    return [controller.parse_sensor_info(controller.get_sensor_data(i)) for i in range(SENSOR_COUNT)]
+    """Each sensor's name, raw reading, and whether the Dragonfly reads it as active."""
+    active = controller.get_active_sensors()
+    return [
+        controller.parse_sensor_info(controller.get_sensor_data(i)) | {"active": active[i]}
+        for i in range(SENSOR_COUNT)
+    ]
 
 
 def read_relays(controller: DragonFlyDomeController) -> list[dict[str, object]]:

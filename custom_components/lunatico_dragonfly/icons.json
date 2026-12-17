@@ -1,0 +1,9 @@
+{
+  "entity": {
+    "cover": {
+      "roof": {
+        "default": "mdi:home-roof"
+      }
+    }
+  }
+}

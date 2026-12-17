@@ -9,3 +9,7 @@ dist
 tests
 home-assistant
 *.md
+custom_components
+tests_ha
+docs
+hacs.json

@@ -6,17 +6,22 @@ every reply echoes the command up to its closing '#', then ':' and a payload, e.
     !relio rlset 2 7 0# ->  !relio rlset 2 7 0:0#
     unknown command     ->  !error relio nosuchcmd:error -30 unknown command#
     bad relay id        ->  !relio rldgrd 0 99:-5#
+and, on 2026-12-17, the read-all commands, which return one bit per channel:
+    !relio relayreadall#     ->  !relio relayreadall:0#
+    !relio sensorreadalldig# ->  !relio sensorreadalldig:6#
 
 Faults can be queued to test how the client copes with a misbehaving device.
 """
 import re
 import socket
 import threading
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 
 RELAY_COUNT = 8
 SENSOR_COUNT = 8
 FIRMWARE_CODE = 4627  # model 4 (Dragonfly), firmware 6.27
+DIGITAL_THRESHOLD = 512  # an input reads as active above this, as configured in the real device
 
 
 @dataclass
@@ -30,6 +35,13 @@ class FakeDragonfly:
     # Faults, consumed one per incoming command: "silent", "stale", "garbage", or "ignore_set".
     faults: list[str] = field(default_factory=list)
     received: list[str] = field(default_factory=list)
+    firmware_code: int = FIRMWARE_CODE
+    # While True, nothing is answered, as if the Dragonfly were switched off.
+    offline: bool = False
+    # While True, relay changes are acknowledged but not made.
+    ignores_relay_changes: bool = False
+    # Replaces the reply to every command, to stand in for some other device.
+    canned_reply: str | None = None
 
     def __post_init__(self) -> None:
         self._sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -54,7 +66,7 @@ class FakeDragonfly:
             command = data.decode().strip()
             self.received.append(command)
             fault = self.faults.pop(0) if self.faults else None
-            if fault == "silent":
+            if fault == "silent" or self.offline:
                 continue
             if fault == "stale":
                 # A late reply to an earlier, different command arrives first.
@@ -62,13 +74,24 @@ class FakeDragonfly:
             if fault == "garbage":
                 self._sock.sendto(b"\x00not a dragonfly reply", addr)
                 continue
-            reply = self._reply(command, ignore_set=(fault == "ignore_set"))
+            reply = self.reply(command, ignore_set=(fault == "ignore_set"))
             self._sock.sendto(reply.encode(), addr)
 
-    def _reply(self, command: str, ignore_set: bool) -> str:
+    def reply(self, command: str, ignore_set: bool = False) -> str:
+        """The reply a real Dragonfly gives to command, over UDP or its HTTP API alike."""
+        if self.canned_reply is not None:
+            return self.canned_reply
+        ignore_set = ignore_set or self.ignores_relay_changes
         echo = command[:-1]  # without the closing '#'
         if command == "!seletek version#":
-            return f"{echo}:{FIRMWARE_CODE}#"
+            return f"{echo}:{self.firmware_code}#"
+        if command == "!relio relayreadall#":
+            return f"{echo}:{_bitmask(self.relays)}#"
+        if command == "!relio sensorreadalldig#":
+            return f"{echo}:{_bitmask(self._digital(i) for i in range(SENSOR_COUNT))}#"
+        if m := re.fullmatch(r"!relio sndgrd 0 (\d+)#", command):
+            i = int(m[1])
+            return f"{echo}:{self._digital(i)}#" if i < SENSOR_COUNT else f"{echo}:-5#"
         if m := re.fullmatch(r"!relio rldgrd 0 (\d+)#", command):
             return f"{echo}:{self._relay(int(m[1]))}#"
         if m := re.fullmatch(r"!relio getreldata (\d+)#", command):
@@ -92,3 +115,11 @@ class FakeDragonfly:
 
     def _relay(self, i: int) -> int:
         return self.relays[i] if i < RELAY_COUNT else -5
+
+    def _digital(self, i: int) -> int:
+        return int(self.sensors[i] > DIGITAL_THRESHOLD)
+
+
+def _bitmask(bits: Iterable[int]) -> int:
+    """Channel n is bit n, as in the Dragonfly's read-all replies."""
+    return sum(bit << index for index, bit in enumerate(bits))

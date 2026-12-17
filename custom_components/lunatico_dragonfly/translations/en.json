@@ -1,0 +1,115 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to a Dragonfly",
+        "description": "Home Assistant can talk to the Dragonfly directly, which needs nothing else to be running, or through this project's REST bridge. If you are not already running the bridge, choose direct.",
+        "menu_options": {
+          "direct": "Directly to the Dragonfly",
+          "bridge": "Through the REST bridge"
+        }
+      },
+      "reconfigure": {
+        "title": "Change how the Dragonfly is reached",
+        "menu_options": {
+          "direct": "Directly to the Dragonfly",
+          "bridge": "Through the REST bridge"
+        }
+      },
+      "direct": {
+        "title": "Dragonfly address",
+        "description": "Home Assistant talks to the web interface built into the Dragonfly.",
+        "data": {
+          "host": "Host",
+          "port": "Port"
+        },
+        "data_description": {
+          "host": "The Dragonfly's hostname or IP address. Give it a fixed address in your router.",
+          "port": "Leave at 80 unless you have changed it."
+        }
+      },
+      "bridge": {
+        "title": "Bridge address",
+        "description": "Enter the address of the REST bridge (the Docker container from this project), not of the Dragonfly. The bridge must be version 0.16 or newer.",
+        "data": {
+          "host": "Host",
+          "port": "Port"
+        },
+        "data_description": {
+          "host": "Hostname or IP address of the machine running the bridge.",
+          "port": "The port the bridge is published on."
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Nothing answered at that address.",
+      "not_a_dragonfly": "Something answered at that address, but not as a Dragonfly does. Check the address, and that the Dragonfly's firmware is up to date.",
+      "not_a_bridge": "Something answered at that address, but it does not look like the REST bridge.",
+      "dragonfly_unreachable": "The bridge is running, but the Dragonfly is not answering it. Check the bridge's DRAGONFLY_IP setting and that the Dragonfly is powered.",
+      "bridge_too_old": "That bridge is older than version 0.16. Update its Docker image and try again."
+    },
+    "abort": {
+      "already_configured": "This Dragonfly is already set up.",
+      "reconfigure_successful": "The connection was updated."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "menu_options": {
+          "polling": "Polling",
+          "roof": "Roll-off roof"
+        }
+      },
+      "polling": {
+        "title": "Polling",
+        "data": {
+          "scan_interval": "Read the Dragonfly every"
+        }
+      },
+      "roof": {
+        "title": "Roll-off roof",
+        "description": "Turns the roof's button relays and limit switches into one roof entity. Those relays then stop appearing as switches, so the roof can only be moved through the roof entity and its safety checks.",
+        "data": {
+          "roof_enabled": "This Dragonfly drives a roof",
+          "open_relay": "Open button relay",
+          "close_relay": "Close button relay",
+          "open_sensor": "Fully-open limit switch",
+          "closed_sensor": "Fully-closed limit switch",
+          "button_mode": "How the buttons are pressed",
+          "pulse_seconds": "Length of a short press",
+          "travel_timeout": "Longest a move may take",
+          "move_requires_on": "Only move while all of these are on",
+          "open_blocked_by": "Do not open while any of these is on"
+        },
+        "data_description": {
+          "close_relay": "If one button both opens and closes the roof, choose the same relay for both.",
+          "pulse_seconds": "Only used for a short press.",
+          "travel_timeout": "If the limit switch is not reached in this time, the buttons are released and an error is logged.",
+          "move_requires_on": "For example a sensor that is on while the mount is parked. Applies to opening and closing.",
+          "open_blocked_by": "For example a rain sensor. Closing is never blocked by these, and opening is also blocked while one is unavailable."
+        }
+      }
+    },
+    "error": {
+      "same_sensor": "The open and closed limit switches must be different inputs.",
+      "single_button_needs_pulse": "A roof with one button for both directions needs the short press mode."
+    }
+  },
+  "selector": {
+    "button_mode": {
+      "options": {
+        "pulse": "Short press to start the move",
+        "hold_until_limit": "Hold until the limit switch is reached",
+        "hold": "Hold, and leave held after the roof arrives"
+      }
+    }
+  },
+  "entity": {
+    "cover": {
+      "roof": {
+        "name": "Roof"
+      }
+    }
+  }
+}

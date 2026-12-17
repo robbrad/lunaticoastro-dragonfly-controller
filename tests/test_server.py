@@ -14,7 +14,14 @@ def test_get_all_returns_sensors_and_relays_in_the_shape_home_assistant_reads(cl
     assert response.status_code == 200
     body = response.json()
     assert body["relays"][0] == {"name": "roof_control_open", "is_active": False, "state": "open"}
-    assert body["sensors"][1] == {"name": "closed_limiter", "value": "930"}
+    assert body["sensors"][1] == {"name": "closed_limiter", "value": "930", "active": True}
+    assert body["sensors"][0] == {"name": "open_limiter", "value": "15", "active": False}
+
+
+def test_get_sensor_returns_the_reading_and_the_dragonflys_own_on_off_state(client):
+    response = client.get("/sensor/1")
+
+    assert response.json() == {"sensor": {"name": "closed_limiter", "value": "930", "active": True}}
 
 
 def test_put_relay_closed_energises_the_relay_and_returns_the_read_back_state(client, dragonfly):

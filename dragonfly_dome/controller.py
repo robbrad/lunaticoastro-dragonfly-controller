@@ -22,6 +22,7 @@ logger = logging.getLogger(__name__)
 DEFAULT_TIMEOUT_SECONDS = 2.0
 DEFAULT_ATTEMPTS = 3
 REPLY_BUFFER_BYTES = 1024
+SENSOR_COUNT = 8
 RELAY_STATES = {"0": "open", "1": "closed"}  # relay contacts: "closed" means energised
 ERROR_CODE = re.compile(r"-\d+")
 
@@ -164,6 +165,17 @@ class DragonFlyDomeController:
         if not payload.isdigit():
             raise DragonflyProtocolError(f"Sensor {sensor_id} reading {payload!r} is not a number")
         return payload
+
+    def get_active_sensors(self) -> list[bool]:
+        """Return, for each sensor in order, whether the Dragonfly reads it as active.
+
+        This is the Dragonfly's own on/off reading, using the threshold set in it.
+        """
+        reply = self.send_command("!relio sensorreadalldig#")
+        payload = self._payload(reply)
+        if not payload.isdigit():
+            raise DragonflyProtocolError(f"Sensor states {payload!r} are not a number")
+        return [bool(int(payload) >> sensor_id & 1) for sensor_id in range(SENSOR_COUNT)]
 
     def get_relay_data(self, relay_id: int) -> str:
         """Return the relay's configuration reply with its state appended after a comma."""
